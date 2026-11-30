@@ -1,0 +1,74 @@
+# Workflow reutilizable del Knowledge Center de Analytics (RFC-001, analytics-knowledge-center).
+# Publica README.md y docs/ del repo que lo llama en kc_raw/<repo>/<sha>/ y deja al final la
+# señal _inbox/<repo>__<sha>.json, que dispara el job kc-indexer.
+#
+# Autenticación:
+#   - Laboratorio: OAuth M2M con DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET (secrets) y
+#     DATABRICKS_HOST (variable del repo).
+#   - Banco: reemplazar el bloque env del job por la acción databricks-auth (Vault → SP → PAT corto).
+name: publish-docs
+on:
+  workflow_call:
+    inputs:
+      volume_root:
+        description: Ruta del Volume, p. ej. /Volumes/<catalog>/<schema>/kc_raw
+        type: string
+        required: true
+      runs_on:
+        description: Etiqueta del runner (self-hosted en el banco).
+        type: string
+        default: ubuntu-latest
+    secrets:
+      DATABRICKS_CLIENT_ID:
+        required: true
+      DATABRICKS_CLIENT_SECRET:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ${{ inputs.runs_on }}
+    concurrency:
+      group: kc-publish-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: databricks/setup-cli@v1.28.0
+
+      - name: Publicar documentación
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VOLUME_ROOT: ${{ inputs.volume_root }}
+        run: |
+          set -euo pipefail
+          REPO="${GITHUB_REPOSITORY#*/}"
+          ROOT="dbfs:${VOLUME_ROOT}"
+          DEST="$ROOT/$REPO/$GITHUB_SHA"
+
+          # manifest: description y topics son opcionales (si la API falla, quedan vacíos)
+          META=$(gh api "repos/$GITHUB_REPOSITORY" --jq '{description: (.description // ""), topics: (.topics // [])}' 2>/dev/null || echo '{"description":"","topics":[]}')
+          jq -n --arg repo "$REPO" --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" \
+                --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --arg ts "$(date -u +%FT%TZ)" \
+                --argjson meta "$META" \
+                '{kc_schema: 1, repo: $repo, sha: $sha, ref: $ref, url: $url, published_at: $ts,
+                  description: $meta.description, topics: $meta.topics}' > "$RUNNER_TEMP/manifest.json"
+
+          # snapshot nuevo por commit: nunca se borra el anterior aquí (lo limpia el indexador)
+          STAGE="$RUNNER_TEMP/kc_publish"
+          mkdir -p "$STAGE"
+          [ -f README.md ] && cp README.md "$STAGE/"
+          [ -d docs ] && cp -R docs "$STAGE/docs"
+          cp "$RUNNER_TEMP/manifest.json" "$STAGE/manifest.json"
+          databricks fs mkdir "$DEST"
+          databricks fs cp -r "$STAGE" "$DEST" --overwrite
+
+          # ÚLTIMO: la señal que dispara el job de indexado
+          databricks fs cp "$RUNNER_TEMP/manifest.json" "$ROOT/_inbox/${REPO}__${GITHUB_SHA}.json" --overwrite
+          echo "Publicado $REPO@${GITHUB_SHA::8} en $DEST"
