@@ -1,11 +1,13 @@
-# Workflow reutilizable del Knowledge Center de Analytics (RFC-001, analytics-knowledge-center).
+# Workflow reutilizable del Knowledge Center de Analytics.
 # Publica README.md y docs/ del repo que lo llama en kc_raw/<repo>/<sha>/ y deja al final la
 # señal _inbox/<repo>__<sha>.json, que dispara el job kc-indexer.
 #
 # Autenticación:
-#   - Laboratorio: OAuth M2M con DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET (secrets) y
-#     DATABRICKS_HOST (variable del repo).
-#   - Banco: reemplazar el bloque env del job por la acción databricks-auth (Vault → SP → PAT corto).
+#   - Por defecto: OAuth M2M con DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET (secrets) y
+#     DATABRICKS_HOST (variable del repo u organización).
+#   - Con un gestor de secretos (por ejemplo Vault): reemplazar el bloque env del job por el paso
+#     que obtenga un token de vida corta y lo exporte como DATABRICKS_TOKEN.
+# Las acciones van fijadas por SHA, con la versión en el comentario.
 name: publish-docs
 on:
   workflow_call:
@@ -15,7 +17,7 @@ on:
         type: string
         required: true
       runs_on:
-        description: Etiqueta del runner (self-hosted en el banco).
+        description: Etiqueta del runner (por ejemplo, la de un runner self-hosted).
         type: string
         default: ubuntu-latest
     secrets:
@@ -38,8 +40,8 @@ jobs:
       DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
       DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: databricks/setup-cli@v1.28.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: databricks/setup-cli@e1dad86b08f6ea07707aea128ec4bfa76af8db55 # v1.28.0
 
       - name: Publicar documentación
         shell: bash

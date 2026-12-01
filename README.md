@@ -1,13 +1,12 @@
 # kc-workflows
 
-Workflows reutilizables del **Knowledge Center de Analytics**
-([analytics-knowledge-center](https://github.com/luxitoppsai/analytics-knowledge-center), RFC-001).
+Workflows reutilizables del **Knowledge Center de Analytics**.
 
 ## publish-docs
 
-Publica `README.md` y `docs/` del repo `coaa-*` que lo llama en el Volume
-`kc_raw/<repo>/<sha>/` y deja la señal `_inbox/<repo>__<sha>.json`, que dispara el job
-`kc-indexer`.
+Publica `README.md` y `docs/` del repo `coaa-*` que lo llama:
+- copia todo al Volume, en `kc_raw/<repo>/<sha>/`;
+- al final deja la señal `_inbox/<repo>__<sha>.json`, que dispara el job de indexado `kc-indexer`.
 
 Cada repo `coaa-*` agrega `.github/workflows/publish-docs.yml`:
 
@@ -20,22 +19,29 @@ on:
   workflow_dispatch:
 jobs:
   publish:
-    uses: luxitoppsai/kc-workflows/.github/workflows/publish-docs.yml@v1
+    uses: <org>/kc-workflows/.github/workflows/publish-docs.yml@v1
     with:
       volume_root: /Volumes/<catalog>/<schema>/kc_raw
+      # runs_on: <etiqueta-del-runner>   # opcional; por defecto ubuntu-latest
     secrets: inherit
 ```
 
 Solo corre con push a `main`, nunca con pull requests, para que código no revisado no use las
 credenciales.
 
-Lo que necesita cada repo:
+Lo que necesita cada repo (o la organización):
 
-- **Secrets:** `DATABRICKS_CLIENT_ID` y `DATABRICKS_CLIENT_SECRET`, del service principal publicador
-  con OAuth M2M.
-- **Variable:** `DATABRICKS_HOST`.
+| Tipo | Nombre | Contenido |
+| --- | --- | --- |
+| Secret | `DATABRICKS_CLIENT_ID` | Application ID del service principal publicador (OAuth M2M) |
+| Secret | `DATABRICKS_CLIENT_SECRET` | Secreto OAuth de ese service principal |
+| Variable | `DATABRICKS_HOST` | URL del workspace de Databricks |
 
-En el banco, la autenticación pasa a la acción `databricks-auth` (Vault → SP → PAT corto) y
-`runs_on` apunta al runner self-hosted.
+El service principal solo necesita `USE CATALOG`, `USE SCHEMA`, `READ VOLUME` y `WRITE VOLUME`
+sobre `kc_raw`.
 
-Versiones: los cambios compatibles mueven el tag `v1`. Un cambio incompatible crea `v2`.
+Si las credenciales vienen de un gestor de secretos (por ejemplo Vault), se reemplaza el bloque
+`env` del job por un paso que obtenga un token de vida corta y lo exporte como `DATABRICKS_TOKEN`.
+
+**Versiones.** Los cambios compatibles mueven el tag `v1`; un cambio incompatible crea `v2`. Las
+acciones de terceros van fijadas por SHA.
