@@ -1,0 +1,37 @@
+# Workflow reutilizable del Knowledge Center de Analytics.
+# Avisa al repo central que la documentación de este repo cambió, para que vuelva a armar el
+# índice y despliegue la App (repository_dispatch de tipo kc-docs). Es opcional: sin el aviso, el
+# repo central igual toma los cambios en su siguiente corrida programada.
+#
+# El token necesita permiso para disparar workflows en el repo central (fine-grained PAT con
+# "Contents: write" sobre ese repo, o el equivalente que entregue Vault). No necesita acceso a
+# Databricks.
+name: notify
+on:
+  workflow_call:
+    inputs:
+      kc_repo:
+        description: Repo central, p. ej. <org>/analytics-knowledge-center
+        type: string
+        required: true
+      runs_on:
+        description: Etiqueta del runner (por ejemplo, la de un runner self-hosted).
+        type: string
+        default: ubuntu-latest
+    secrets:
+      KC_DISPATCH_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ${{ inputs.runs_on }}
+    steps:
+      - name: Avisar al Knowledge Center
+        env:
+          GH_TOKEN: ${{ secrets.KC_DISPATCH_TOKEN }}
+          KC_REPO: ${{ inputs.kc_repo }}
+        run: |
+          gh api "repos/$KC_REPO/dispatches" -f event_type=kc-docs -f "client_payload[repo]=$GITHUB_REPOSITORY" --silent
+          echo "Aviso enviado a $KC_REPO por $GITHUB_REPOSITORY@${GITHUB_SHA::8}"

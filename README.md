@@ -1,47 +1,41 @@
 # kc-workflows
 
-Workflows reutilizables del **Knowledge Center de Analytics**.
+Workflow reutilizable **opcional** del Knowledge Center de Analytics.
 
-## publish-docs
+El Knowledge Center lee la documentación (`README.md` y `docs/`) de los repos `coaa-*`
+directamente desde GitHub, con una corrida programada en el repo central
+`analytics-knowledge-center`. Un repo no necesita nada para aparecer en el Knowledge Center.
 
-Publica `README.md` y `docs/` del repo `coaa-*` que lo llama:
-- copia todo al Volume, en `kc_raw/<repo>/<sha>/`;
-- al final deja la señal `_inbox/<repo>__<sha>.json`, que dispara el job de indexado `kc-indexer`.
+Si un equipo quiere que sus cambios se vean apenas hace push, sin esperar la corrida programada,
+agrega este aviso.
 
-Cada repo `coaa-*` agrega `.github/workflows/publish-docs.yml`:
+## notify
+
+Manda un `repository_dispatch` de tipo `kc-docs` al repo central, que vuelve a armar el índice y
+despliega la App en pocos minutos.
+
+`.github/workflows/kc-notify.yml` en el repo `coaa-*`:
 
 ```yaml
-name: publish-docs
+name: kc-notify
 on:
   push:
     branches: [main]
     paths: ['docs/**', 'README.md']
-  workflow_dispatch:
 jobs:
-  publish:
-    uses: <org>/kc-workflows/.github/workflows/publish-docs.yml@v1
+  notify:
+    uses: <org>/kc-workflows/.github/workflows/notify.yml@v2
     with:
-      volume_root: /Volumes/<catalog>/<schema>/kc_raw
+      kc_repo: <org>/analytics-knowledge-center
       # runs_on: <etiqueta-del-runner>   # opcional; por defecto ubuntu-latest
     secrets: inherit
 ```
 
-Solo corre con push a `main`, nunca con pull requests, para que código no revisado no use las
-credenciales.
-
-Lo que necesita cada repo (o la organización):
-
 | Tipo | Nombre | Contenido |
 | --- | --- | --- |
-| Secret | `DATABRICKS_CLIENT_ID` | Application ID del service principal publicador (OAuth M2M) |
-| Secret | `DATABRICKS_CLIENT_SECRET` | Secreto OAuth de ese service principal |
-| Variable | `DATABRICKS_HOST` | URL del workspace de Databricks |
+| Secret (del repo u organización) | `KC_DISPATCH_TOKEN` | Token que puede disparar workflows en el repo central (fine-grained PAT con *Contents: write* sobre ese repo, o el que entregue Vault) |
 
-El service principal solo necesita `USE CATALOG`, `USE SCHEMA`, `READ VOLUME` y `WRITE VOLUME`
-sobre `kc_raw`.
+No usa credenciales de Databricks: solo avisa.
 
-Si las credenciales vienen de un gestor de secretos (por ejemplo Vault), se reemplaza el bloque
-`env` del job por un paso que obtenga un token de vida corta y lo exporte como `DATABRICKS_TOKEN`.
-
-**Versiones.** Los cambios compatibles mueven el tag `v1`; un cambio incompatible crea `v2`. Las
-acciones de terceros van fijadas por SHA.
+**Versiones.** Los cambios compatibles mueven el tag `v2`; un cambio incompatible crea `v3`.
+`v1` (publicación al Volume de Unity Catalog) queda solo como referencia histórica.
